@@ -90,7 +90,7 @@ enum StatusMenu {
                 items.append(note("Couldn't read agents from \(section.source.title)"))
                 items.append(note(message))
             case .loaded(let agents):
-                items += AgentRow.rows(for: agents, matching: settings.style).map { row($0, target: target, now: now) }
+                items += AgentRow.rows(for: agents, matching: settings.style).map { row($0, style: settings.style, target: target, now: now) }
             case .notRunning:
                 break
             }
@@ -98,11 +98,15 @@ enum StatusMenu {
         return items
     }
 
-    private static func row(_ row: AgentRow, target: AnyObject?, now: Date) -> NSMenuItem {
+    private static func row(_ row: AgentRow, style: MenuBarStyle, target: AnyObject?, now: Date) -> NSMenuItem {
         let item = NSMenuItem(title: row.title, action: #selector(StatusItemController.selectAgent(_:)), keyEquivalent: "")
         item.target = target
         item.representedObject = row.agent.paneId
-        item.image = DotsImage.menuIcon(for: row.agent.agentStatus, hasBackgroundJobs: !row.agent.backgroundJobs.isEmpty)
+        // The same marks as in the menu bar: dots, or the kitchen icons.
+        let hasBackgroundJobs = !row.agent.backgroundJobs.isEmpty
+        item.image = style.usesKitchenIcons
+            ? KitchenIcons.menuIcon(for: row.agent.agentStatus, hasBackgroundJobs: hasBackgroundJobs)
+            : DotsImage.menuIcon(for: row.agent.agentStatus, hasBackgroundJobs: hasBackgroundJobs)
         if #available(macOS 27, *) {
             // From macOS 27, AppKit hides menu item images unless the item asks for them.
             item.preferredImageVisibility = .visible

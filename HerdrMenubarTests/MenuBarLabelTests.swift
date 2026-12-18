@@ -55,6 +55,39 @@ struct MenuBarLabelTests {
         ]))
     }
 
+    @Test func kitchenIconsCountEachStateButIdle() {
+        let agents = [agent(.idle), agent(.done), agent(.working), agent(.blocked), agent(.working), agent(.unknown)]
+        #expect(MenuBarLabel(.loaded(agents), style: .kitchen) == .icons([
+            StatusCount(status: .blocked, count: 1), StatusCount(status: .working, count: 2),
+            StatusCount(status: .done, count: 1), StatusCount(status: .unknown, count: 1),
+        ], inBackground: 0))
+    }
+
+    @Test func kitchenIconsShowAnEmptyPanWhenEveryAgentIsIdle() {
+        #expect(MenuBarLabel(.loaded([agent(.idle), agent(.idle)]), style: .kitchen) == .symbol("frying.pan"))
+    }
+
+    @Test func kitchenIconsStillCountTheBackgroundJobsOfIdleAgents() {
+        #expect(MenuBarLabel(.loaded([agent(.idle, jobs: 1), agent(.idle)]), style: .kitchen) == .icons([], inBackground: 1))
+        #expect(MenuBarLabel(.loaded([agent(.done, jobs: 1), agent(.working)]), style: .kitchen) == .icons([
+            StatusCount(status: .working, count: 1), StatusCount(status: .done, count: 1),
+        ], inBackground: 1))
+    }
+
+    @Test func oneKitchenIconPerAgentKeepsTheServersOrderAndLeavesOutIdleAgents() {
+        let agents = [agent(.working, pane: "a"), agent(.idle, pane: "b"), agent(.blocked, pane: "c"), agent(.idle, pane: "d", jobs: 1), agent(.done, pane: "e")]
+        #expect(MenuBarLabel(.loaded(agents), style: .kitchenAgents) == .agentIcons([
+            PaneStatus(paneId: "a", status: .working),
+            PaneStatus(paneId: "c", status: .blocked),
+            PaneStatus(paneId: "d", status: .idle, hasBackgroundJobs: true),
+            PaneStatus(paneId: "e", status: .done),
+        ]), "An idle agent stays while it has background jobs")
+    }
+
+    @Test func oneKitchenIconPerAgentShowsAnEmptyPanWhenEveryAgentIsIdle() {
+        #expect(MenuBarLabel(.loaded([agent(.idle), agent(.idle)]), style: .kitchenAgents) == .symbol("frying.pan"))
+    }
+
     @Test(arguments: [
         ([AgentStatus.blocked, .working, .done], 2),
         ([AgentStatus.blocked], 1),

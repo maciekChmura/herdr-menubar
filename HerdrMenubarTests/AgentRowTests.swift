@@ -21,6 +21,8 @@ struct AgentRowTests {
         let agents = [agent("p1", .idle, folder: "a"), agent("p2", .blocked, folder: "b"), agent("p3", .working, folder: "c")]
         #expect(AgentRow.rows(for: agents, matching: .dots).map(\.id) == ["p1", "p2", "p3"], "Same order as the dots")
         #expect(AgentRow.rows(for: agents, matching: .counts).map(\.id) == ["p2", "p3", "p1"], "Same order as the counts")
+        #expect(AgentRow.rows(for: agents, matching: .kitchen).map(\.id) == ["p2", "p3", "p1"], "Same order as the icons")
+        #expect(AgentRow.rows(for: agents, matching: .kitchenAgents).map(\.id) == ["p1", "p2", "p3"], "Same order as the icons")
     }
 
     @Test func breaksTiesByPaneSoTheOrderIsStable() {
