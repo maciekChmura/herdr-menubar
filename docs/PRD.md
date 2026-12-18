@@ -96,16 +96,36 @@ A green ring around a dot isn't a state: it marks an agent with background jobs.
 
 ## Menu bar label
 
-The user picks one of two styles under "Menu bar shows" in the menu. The choice is remembered across launches.
+The user picks one of four styles under "Menu bar shows" in the menu. The choice is remembered across launches.
 
 - **Counts per state** (the default): a dot and its count for each state, in the order above, with zero counts left out, such as "● 1  ● 3  ● 2". The numbers use the system text color, resolved when the menu bar draws them, so they match the menu bar even when the menu bar is light and the menu is dark. After the working count comes a green ring with the number of agents that have background jobs (added in M10), left out when it's zero. Those agents are still counted in their own state too.
 - **One dot per agent**: one dot per agent, in the order herdr lists the agents. Each agent keeps its place, and only its color changes when its state changes. An agent with background jobs gets a green ring around its dot (added in M10).
+- **Kitchen icons per state** (added in M12): the counts, with an icon in place of each dot. See "Kitchen icons".
+- **One kitchen icon per agent** (added in M12): one icon per agent, without numbers. See "Kitchen icons".
 
-In both styles:
+In every style:
 
 - The agents of both servers count: herdr's first, then rex's (added in M11).
 - With no agents, show the SF Symbol `circle.dashed`.
+- With either kitchen style, when every agent is idle and none has background jobs, show the SF Symbol `frying.pan`, an empty pan.
 - When neither server is reachable, show the SF Symbol `exclamationmark.circle`. One server that isn't running is normal: the user may use only the other.
+
+### Kitchen icons
+
+The agents are cooks in a kitchen, and the user checks what they send out. The icons are SF Symbols, 12 points, in the state's system color, so the shape says the state even where the colors are hard to tell apart.
+
+| State | Icon | SF Symbol | Color |
+| --- | --- | --- | --- |
+| `blocked` | A raised hand: the cook asks the chef | `hand.raised.fill` | Orange |
+| `working` | A frying pan: cooking | `frying.pan.fill` | Green |
+| background jobs | A timer: something is still in the oven | `timer` | Green |
+| `done` | A bell: order up | `bell.fill` | Blue |
+| `unknown` | A question mark | `questionmark.circle` | Gray |
+
+- **Per state**: the counts and their order are those of "Counts per state", with the timer after the pan.
+- **Per agent**: one icon per agent, in the servers' order like "One dot per agent", without numbers. An idle agent with background jobs shows the timer. A done agent with background jobs keeps its bell, because it's still waiting to be seen. It takes about 60% more room than one dot per agent.
+- Idle agents are left out of the menu bar: they don't need the user and aren't doing anything. With one icon per agent, an idle agent stays while it has background jobs. The menu's header still gives the number of all agents, and VoiceOver still names the idle ones.
+- The menu's rows show the same icons in place of the dots, in the order of the chosen style. An idle agent's row shows an empty pan (`frying.pan`, gray), or the timer when the agent has background jobs. A done agent with background jobs keeps its bell; its jobs are on the row's second line.
 
 ## Animation
 
@@ -117,6 +137,13 @@ The menu bar dots move gently, so it's easy to see at a glance that agents are b
 - **any state change**: the color fades from the old state to the new one over 0.3 s.
 - **idle and unknown**: still.
 - **background jobs** (added in M10): the green ring breathes like a working dot, in step with them.
+
+The kitchen icons (added in M12) move in their own way:
+
+- **the pan and the timer**: breathe like a working dot, in step.
+- **the raised hand**: waves every 2 s. It turns about 15 degrees to each side and comes to rest, in 0.6 s.
+- **the bell**: rings once when an agent finishes, with the same swing as the hand.
+- **any state change**, with one icon per agent: the old icon fades into the new one over 0.3 s.
 
 The first time the dots are shown, after launch, a reconnect or switching the menu bar style, nothing fades or pops: only real changes do. In counts mode, the done dot pops when its count goes up.
 
@@ -130,8 +157,8 @@ An AppKit `NSMenu`, rebuilt each time it opens, and updated while it's open when
 
 1. **Update** (added in M9): only when a newer release is out, "Update available: 0.2.0…" followed by a separator. See "Update check".
 2. **Header**: a disabled item with the agent count of both servers, such as "4 agents".
-3. **Agent rows**: one item per agent, in the same order as the menu bar. In dots mode that's the servers' order, so the 2nd dot is the 2nd row. In counts mode the rows are sorted by state in the order above, like the counts, then by folder name. When more than one server has something to show (agents, "Loading…" or an error), each gets a section header, "herdr" or "rex", and its rows are sorted within it (added in M11). A server that isn't running, or has no agents, is left out. Each row shows:
-   - the state dot, as the item's icon, with the green ring when the agent has background jobs;
+3. **Agent rows**: one item per agent, in the same order as the menu bar. With one dot or one kitchen icon per agent, that's the servers' order, so the 2nd dot is the 2nd row. With counts, of dots or kitchen icons, the rows are sorted by state in the order above, like the counts, then by folder name. When more than one server has something to show (agents, "Loading…" or an error), each gets a section header, "herdr" or "rex", and its rows are sorted within it (added in M11). A server that isn't running, or has no agents, is left out. Each row shows:
+   - the state dot, as the item's icon, with the green ring when the agent has background jobs, or the state's kitchen icon (added in M12);
    - the title: `terminal_title_stripped`, or `agent` when the title is empty;
    - the folder: the last path component of `foreground_cwd`, falling back to `cwd`;
    - for a rex agent, its message (added in M11), and the background jobs, if any (added in M10), such as "In background: npm test (12m)", on the lines below. They're the item's `subtitle`, which needs macOS 14.4; on older versions the text is the item's tooltip.
@@ -331,3 +358,15 @@ Done when:
 - A real Claude Code agent in Rex shows up in the menu bar, and its state changes within about one second.
 - Clicking a rex agent focuses its terminal and brings Rex.app to the front.
 - `docs/rex/README.md` records what Claude Code reports when its turn ends.
+
+### M12: Kitchen icons
+
+- [x] A "Menu bar shows" choice, "Kitchen icons per state": an icon and a count per state, as described in "Kitchen icons", with idle agents left out and an empty pan when every agent is idle.
+- [x] A "Menu bar shows" choice, "One kitchen icon per agent": one icon per agent, without numbers, in the servers' order.
+- [x] The same icons in front of the menu's rows.
+- [x] The pan and the timer breathe, the hand waves, the bell rings, and an agent's icon fades into the next, as described in "Animation".
+
+Done when:
+- The icons are unit-tested: the symbol and color of each state, idle agents left out, the empty pan, the timer's place, the order with one icon per agent, the row icons and their shared size, and which icon gets which animation.
+- Switching to either kitchen style changes the menu bar and the menu's rows right away, and the choice survives a relaunch.
+- With agents working, the app still uses close to 0% CPU.

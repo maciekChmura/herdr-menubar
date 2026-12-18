@@ -4,11 +4,25 @@ enum MenuBarStyle: String, CaseIterable {
     case counts
     /// One small colored dot per agent, in herdr's order. See `DotsImage`.
     case dots
+    /// An icon and a count per state, leaving out idle agents. See `KitchenIcons`.
+    case kitchen
+    /// One icon per agent, in the servers' order, leaving out idle agents. See `KitchenIcons`.
+    case kitchenAgents
 
     var title: String {
         switch self {
         case .counts: "Counts per state"
         case .dots: "One dot per agent"
+        case .kitchen: "Kitchen icons per state"
+        case .kitchenAgents: "One kitchen icon per agent"
+        }
+    }
+
+    /// Whether the menu's rows and the menu bar show kitchen icons in place of dots.
+    var usesKitchenIcons: Bool {
+        switch self {
+        case .counts, .dots: false
+        case .kitchen, .kitchenAgents: true
         }
     }
 }
@@ -20,11 +34,18 @@ enum MenuBarLabel: Equatable {
     case counts([StatusCount], inBackground: Int)
     /// One dot per agent, in herdr's order, drawn by `DotsImage`.
     case dots([PaneStatus])
+    /// An icon and a count for each state that has agents, except idle, and how many agents have background
+    /// jobs. Drawn with `KitchenIcons`.
+    case icons([StatusCount], inBackground: Int)
+    /// One kitchen icon per agent, in the servers' order, leaving out idle agents without background jobs.
+    case agentIcons([PaneStatus])
     /// An SF Symbol name.
     case symbol(String)
 
     static let noAgentsSymbol = "circle.dashed"
     static let unreachableSymbol = "exclamationmark.circle"
+    /// An empty pan: in the kitchen style, when every agent is idle and nothing runs in the background.
+    static let allIdleSymbol = "frying.pan"
 
     init(_ state: AgentStore.State, style: MenuBarStyle) {
         switch state {
@@ -42,6 +63,17 @@ enum MenuBarLabel: Equatable {
                 self = .dots(agents.map {
                     PaneStatus(paneId: $0.paneId, status: $0.agentStatus, hasBackgroundJobs: !$0.backgroundJobs.isEmpty)
                 })
+            case .kitchen:
+                // Idle agents don't need the user and aren't doing anything, so they're left out.
+                let counts = Self.statusCounts(of: agents).filter { $0.status != .idle }
+                let inBackground = agents.count { !$0.backgroundJobs.isEmpty }
+                self = counts.isEmpty && inBackground == 0 ? .symbol(Self.allIdleSymbol) : .icons(counts, inBackground: inBackground)
+            case .kitchenAgents:
+                // An idle agent stays only while it has background jobs, and then shows the timer.
+                let panes = agents
+                    .filter { $0.agentStatus != .idle || !$0.backgroundJobs.isEmpty }
+                    .map { PaneStatus(paneId: $0.paneId, status: $0.agentStatus, hasBackgroundJobs: !$0.backgroundJobs.isEmpty) }
+                self = panes.isEmpty ? .symbol(Self.allIdleSymbol) : .agentIcons(panes)
             }
         }
     }

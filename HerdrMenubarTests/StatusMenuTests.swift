@@ -59,6 +59,29 @@ struct StatusMenuTests {
         #expect(items[2...3].map { $0.representedObject as? String } == ["w1:p2", "w1:p1"], "Blocked agents come first")
     }
 
+    @Test func withKitchenIconsRowsAreSortedByStateAndShowTheIcons() {
+        var kitchenSettings = settings
+        kitchenSettings.style = .kitchen
+        let agents = [agent("w1:p1", .idle, title: "Write docs"), agent("w1:p2", .blocked, title: "Fix login")]
+        let items = StatusMenu.items(for: herdrOnly(.loaded(agents)), settings: kitchenSettings, target: nil)
+
+        let rows = Array(items[2...3])
+        #expect(rows.map { $0.representedObject as? String } == ["w1:p2", "w1:p1"], "Blocked agents come first")
+        #expect(rows.allSatisfy { $0.image?.size == KitchenIcons.menuIconSize }, "Icons, not dots")
+        #expect(rows.allSatisfy { $0.image?.isTemplate == false })
+    }
+
+    @Test func withOneKitchenIconPerAgentRowsFollowTheIcons() {
+        var kitchenSettings = settings
+        kitchenSettings.style = .kitchenAgents
+        let agents = [agent("w1:p1", .idle, title: "Write docs"), agent("w1:p2", .blocked, title: "Fix login")]
+        let items = StatusMenu.items(for: herdrOnly(.loaded(agents)), settings: kitchenSettings, target: nil)
+
+        let rows = Array(items[2...3])
+        #expect(rows.map { $0.representedObject as? String } == ["w1:p1", "w1:p2"], "The servers' order, like the icons")
+        #expect(rows.allSatisfy { $0.image?.size == KitchenIcons.menuIconSize })
+    }
+
     @Test func showsTheSettingsAndQuitAfterTheAgents() throws {
         let items = StatusMenu.items(for: herdrOnly(.loaded([agent("w1:p1", .idle)])), settings: settings, target: nil)
         let tail = Array(items.suffix(6))
@@ -66,8 +89,8 @@ struct StatusMenuTests {
         #expect(tail[0].isSeparatorItem)
         #expect(tail[1].title == "Menu bar shows")
         let styles = try #require(tail[1].submenu?.items)
-        #expect(styles.map(\.title) == ["Counts per state", "One dot per agent"])
-        #expect(styles.map(\.state) == [.off, .on])
+        #expect(styles.map(\.title) == ["Counts per state", "One dot per agent", "Kitchen icons per state", "One kitchen icon per agent"])
+        #expect(styles.map(\.state) == [.off, .on, .off, .off])
 
         #expect(tail[2].title == "Animate dots")
         #expect(tail[2].state == .on)

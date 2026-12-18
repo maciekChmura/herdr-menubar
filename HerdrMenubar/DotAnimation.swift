@@ -8,6 +8,9 @@ import QuartzCore
 /// - done: one small pop when the agent finishes.
 /// - any state change: the color fades from the old state to the new one.
 /// - idle and unknown: still.
+///
+/// The kitchen icons breathe the same way, but swing instead of sending rings and popping: the raised hand
+/// waves, and the bell rings once.
 enum DotAnimation {
     static let breathingPeriod: CFTimeInterval = 2.5
     static let breathingMinOpacity: Double = 0.5
@@ -23,6 +26,10 @@ enum DotAnimation {
     static let popExtraScale: Double = 0.3
 
     static let crossfadeDuration: CFTimeInterval = 0.3
+
+    static let swingDuration: CFTimeInterval = 0.6
+    /// How far an icon turns to each side, in radians: about 15 degrees.
+    static let swingAngle: Double = 0.26
 
     /// Fades the dot between full and `breathingMinOpacity`, forever. Animations that share a `beginTime`
     /// stay in step, even when added at different moments.
@@ -71,6 +78,36 @@ enum DotAnimation {
         ]
         animation.duration = popDuration
         return animation
+    }
+
+    /// Turns an icon to one side, the other, halfway back and to rest, once: a bell ringing.
+    static func swing() -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        animation.values = [0.0, swingAngle, -swingAngle, swingAngle / 2, 0.0]
+        animation.keyTimes = [0, 0.25, 0.5, 0.75, 1]
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.duration = swingDuration
+        return animation
+    }
+
+    /// Swings an icon once every `pingPeriod`, forever: a raised hand waving. As often as a blocked dot's ring.
+    static func wave(beginTime: CFTimeInterval) -> CAAnimationGroup {
+        let group = CAAnimationGroup()
+        group.animations = [swing()]
+        group.duration = pingPeriod
+        group.repeatCount = .infinity
+        group.beginTime = beginTime
+        return group
+    }
+
+    /// Fades an icon's picture into the next one's, when its agent changes state.
+    /// Core Animation keeps a transition under `kCATransition`, whatever key it's added with.
+    static func crossfade() -> CATransition {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = crossfadeDuration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return transition
     }
 
     /// Fades one property of the dot, such as its fill color, from the old state's value to the new one's.

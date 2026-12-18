@@ -63,4 +63,28 @@ struct DotAnimationTests {
         // At the ends, the padding plus half the dot must hold half the ring.
         #expect(DotsImage.padding + DotsImage.diameter / 2 >= ringDiameter / 2)
     }
+
+    @Test func aSwingTurnsToBothSidesAndComesToRestOnce() {
+        let animation = DotAnimation.swing()
+        #expect(animation.keyPath == "transform.rotation.z")
+        #expect(animation.values as? [Double] == [0, DotAnimation.swingAngle, -DotAnimation.swingAngle, DotAnimation.swingAngle / 2, 0])
+        #expect(animation.duration == DotAnimation.swingDuration)
+        #expect(animation.repeatCount == 0, "Once: a bell rings when an agent finishes")
+    }
+
+    @Test func iconsCrossfadeAsFastAsDotsFadeTheirColor() {
+        let transition = DotAnimation.crossfade()
+        #expect(transition.type == .fade)
+        #expect(transition.duration == DotAnimation.crossfadeDuration)
+    }
+
+    @Test func aWaveSwingsOnceEveryPeriodForever() throws {
+        let group = DotAnimation.wave(beginTime: 42)
+        #expect(group.duration == DotAnimation.pingPeriod, "As often as a blocked dot sends a ring")
+        #expect(group.repeatCount == .infinity)
+        #expect(group.beginTime == 42)
+        let swing = try #require(group.animations?.first as? CAKeyframeAnimation)
+        #expect(swing.keyPath == "transform.rotation.z")
+        #expect(swing.duration < group.duration, "The hand rests between waves")
+    }
 }

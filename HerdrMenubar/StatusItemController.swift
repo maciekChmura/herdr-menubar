@@ -73,7 +73,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             dotsView.isHidden = true
             button.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
             statusItem.length = NSStatusItem.variableLength
-            button.setAccessibilityLabel(name == MenuBarLabel.unreachableSymbol ? "Neither herdr nor rex is running" : "No agents")
+            let spoken = switch name {
+            case MenuBarLabel.unreachableSymbol: "Neither herdr nor rex is running"
+            case MenuBarLabel.allIdleSymbol: MenuBarLabel.spokenSummary(of: MenuBarLabel.statusCounts(of: sources.agents))
+            default: "No agents"
+            }
+            button.setAccessibilityLabel(spoken)
         case .dots(let panes):
             show(.dots(panes), in: button, height: height)
             button.setAccessibilityLabel(MenuBarLabel.spokenSummary(
@@ -83,6 +88,18 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         case .counts(let counts, let inBackground):
             show(.counts(counts, inBackground: inBackground), in: button, height: height)
             button.setAccessibilityLabel(MenuBarLabel.spokenSummary(of: counts, inBackground: inBackground))
+        case .icons(let counts, let inBackground):
+            show(.icons(counts, inBackground: inBackground), in: button, height: height)
+            // The idle agents aren't drawn, but VoiceOver still names them.
+            button.setAccessibilityLabel(MenuBarLabel.spokenSummary(
+                of: MenuBarLabel.statusCounts(of: sources.agents), inBackground: inBackground
+            ))
+        case .agentIcons(let panes):
+            show(.agentIcons(panes), in: button, height: height)
+            button.setAccessibilityLabel(MenuBarLabel.spokenSummary(
+                of: MenuBarLabel.statusCounts(of: sources.agents),
+                inBackground: panes.count(where: \.hasBackgroundJobs)
+            ))
         }
     }
 

@@ -164,6 +164,102 @@ struct StatusDotsViewTests {
         #expect(view.shownKeys == ["state:done"])
     }
 
+    // MARK: Kitchen icons
+
+    @Test func iconsShowASymbolAndANumberPerState() {
+        let view = StatusDotsView()
+        let width = view.show(.icons([count(.blocked, 1), count(.working, 12), count(.done, 2)], inBackground: 0), animationsEnabled: true, height: height)
+
+        let keys = [AgentStatus.blocked, .working, .done].map(StatusDotsView.iconKey(for:))
+        #expect(view.shownKeys == keys)
+        #expect(keys.map { view.iconSymbol(for: $0) } == ["hand.raised.fill", "frying.pan.fill", "bell.fill"])
+        #expect(view.countTexts == ["1", "12", "2"])
+        #expect(keys.allSatisfy { !view.showsDot(for: $0) && !view.showsJobRing(for: $0) }, "The icon replaces the dot")
+
+        let symbols = ["hand.raised.fill", "frying.pan.fill", "bell.fill"].map { KitchenIcons.size(of: $0).width }.reduce(0, +)
+        #expect(width > 2 * DotsImage.padding + symbols + 3 * DotsImage.countGap + 2 * DotsImage.groupGap)
+    }
+
+    @Test func thePanBreathesTheHandWavesAndTheBellHangsStill() {
+        let view = StatusDotsView()
+        view.show(.icons([count(.blocked, 1), count(.working, 1), count(.done, 1)], inBackground: 0), animationsEnabled: true, height: height)
+
+        #expect(view.iconAnimationKeys(for: StatusDotsView.iconKey(for: .working)) == ["breathing"])
+        #expect(view.iconAnimationKeys(for: StatusDotsView.iconKey(for: .blocked)) == ["wave"])
+        #expect(view.iconAnimationKeys(for: StatusDotsView.iconKey(for: .done)).isEmpty, "The first show doesn't ring the bell")
+    }
+
+    @Test func theBellRingsWhenAnotherAgentFinishes() {
+        let view = StatusDotsView()
+        let bell = StatusDotsView.iconKey(for: .done)
+        view.show(.icons([count(.working, 2)], inBackground: 0), animationsEnabled: true, height: height)
+        view.show(.icons([count(.working, 1), count(.done, 1)], inBackground: 0), animationsEnabled: true, height: height)
+        #expect(view.iconAnimationKeys(for: bell) == ["swing"], "The first agent to finish brings in the bell")
+
+        view.show(.icons([count(.done, 1)], inBackground: 0), animationsEnabled: true, height: height)
+        view.show(.icons([count(.done, 2)], inBackground: 0), animationsEnabled: true, height: height)
+        #expect(view.iconAnimationKeys(for: bell).contains("swing"))
+        #expect(view.countTexts == ["2"])
+    }
+
+    @Test func iconsShowATimerForBackgroundJobsAfterWorking() {
+        let view = StatusDotsView()
+        view.show(.icons([count(.working, 2), count(.done, 3)], inBackground: 1), animationsEnabled: true, height: height)
+
+        #expect(view.shownKeys == [StatusDotsView.iconKey(for: .working), StatusDotsView.iconBackgroundKey, StatusDotsView.iconKey(for: .done)])
+        #expect(view.iconSymbol(for: StatusDotsView.iconBackgroundKey) == "timer")
+        #expect(view.countTexts == ["2", "1", "3"])
+        #expect(view.iconAnimationKeys(for: StatusDotsView.iconBackgroundKey) == ["breathing"])
+        #expect(!view.showsJobRing(for: StatusDotsView.iconBackgroundKey), "The timer stands in for the ring")
+    }
+
+    @Test func iconsStayStillWhenAnimationIsOff() {
+        let view = StatusDotsView()
+        view.show(.icons([count(.blocked, 1), count(.working, 1)], inBackground: 1), animationsEnabled: false, height: height)
+        view.show(.icons([count(.blocked, 1), count(.done, 1)], inBackground: 1), animationsEnabled: false, height: height)
+
+        for key in view.shownKeys {
+            #expect(view.iconAnimationKeys(for: key).isEmpty)
+        }
+    }
+
+    @Test func oneIconPerAgentInTheGivenOrder() {
+        let view = StatusDotsView()
+        view.show(.agentIcons([pane("a", .working), pane("b", .blocked), pane("c", .idle, jobs: true), pane("d", .done, jobs: true)]), animationsEnabled: true, height: height)
+
+        let keys = ["a", "b", "c", "d"].map(StatusDotsView.agentIconKey(for:))
+        #expect(view.shownKeys == keys)
+        #expect(keys.map { view.iconSymbol(for: $0) } == ["frying.pan.fill", "hand.raised.fill", "timer", "bell.fill"],
+                "An idle agent with background jobs shows the timer; a done one keeps its bell")
+        #expect(view.countTexts.isEmpty, "No numbers")
+        #expect(keys.allSatisfy { !view.showsDot(for: $0) && !view.showsJobRing(for: $0) })
+        #expect(view.iconAnimationKeys(for: keys[0]) == ["breathing"])
+        #expect(view.iconAnimationKeys(for: keys[1]) == ["wave"])
+        #expect(view.iconAnimationKeys(for: keys[2]) == ["breathing"], "The timer breathes")
+        #expect(view.iconAnimationKeys(for: keys[3]).isEmpty, "The bell hangs still, even with background jobs")
+    }
+
+    @Test func anAgentsIconCrossfadesWhenItChangesStateAndTheBellRingsWhenItFinishes() {
+        let view = StatusDotsView()
+        let key = StatusDotsView.agentIconKey(for: "a")
+        view.show(.agentIcons([pane("a", .working)]), animationsEnabled: true, height: height)
+        #expect(view.iconAnimationKeys(for: key) == ["breathing"], "The first show doesn't crossfade")
+
+        view.show(.agentIcons([pane("a", .done)]), animationsEnabled: true, height: height)
+        #expect(view.iconSymbol(for: key) == "bell.fill")
+        #expect(view.iconAnimationKeys(for: key) == [kCATransition, "swing"])
+        #expect(!view.showsDot(for: key), "No dot fades in under the icon")
+        #expect(view.dotAnimationKeys(for: key).isEmpty)
+    }
+
+    @Test func aNewlyDetectedAgentsBellDoesNotRing() {
+        let view = StatusDotsView()
+        view.show(.agentIcons([pane("a", .working)]), animationsEnabled: true, height: height)
+        view.show(.agentIcons([pane("a", .working), pane("b", .done)]), animationsEnabled: true, height: height)
+
+        #expect(view.iconAnimationKeys(for: StatusDotsView.agentIconKey(for: "b")).isEmpty)
+    }
+
     private func pane(_ id: String, _ status: AgentStatus, jobs: Bool = false) -> PaneStatus {
         PaneStatus(paneId: id, status: status, hasBackgroundJobs: jobs)
     }

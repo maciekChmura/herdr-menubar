@@ -5,16 +5,29 @@ import QuartzCore
 ///
 /// Each dot keeps its layer while its key stays the same (the pane ID in dots mode, the state in counts mode),
 /// so a state change can fade the color and pop the dot. See `DotAnimation` for the animations.
+///
+/// The kitchen icons are drawn here too: an icon is a layer that shows a bitmap in place of the dot's shapes.
 @MainActor
 final class StatusDotsView: NSView {
     enum Content: Equatable {
         case dots([PaneStatus])
         /// The counts per state, and how many agents have background jobs.
         case counts([StatusCount], inBackground: Int)
+        /// The same counts with the kitchen icons in place of the dots. See `KitchenIcons`.
+        case icons([StatusCount], inBackground: Int)
+        /// One kitchen icon per agent.
+        case agentIcons([PaneStatus])
     }
 
     /// The key of the count of agents with background jobs, in counts mode.
     static let backgroundKey = "background"
+    /// The same with kitchen icons. Icons have keys of their own, so a dot's layers never become an icon's.
+    static let iconBackgroundKey = "icon:background"
+
+    static func iconKey(for status: AgentStatus) -> String { "icon:\(status.rawValue)" }
+
+    /// The key of an agent's icon with one icon per agent.
+    static func agentIconKey(for paneId: String) -> String { "agent-icon:\(paneId)" }
 
     private struct Entry {
         let key: String
@@ -22,6 +35,8 @@ final class StatusDotsView: NSView {
         let status: AgentStatus?
         let hasJobs: Bool
         let count: Int?
+        /// Set for a kitchen icon, which is shown in place of the dot and its rings.
+        var icon: KitchenIcons.Icon?
     }
 
     @MainActor
@@ -30,13 +45,18 @@ final class StatusDotsView: NSView {
         var status: AgentStatus?
         var hasJobs: Bool
         var count: Int?
-        /// Positions the dot; `dot`, `ring` and `jobRing` fill it.
+        var icon: KitchenIcons.Icon?
+        /// A dot's size, or the icon's.
+        var size = CGSize(width: DotsImage.diameter, height: DotsImage.diameter)
+        /// Positions the dot; `dot`, `ring`, `jobRing` and `iconLayer` fill it.
         let holder = CALayer()
         let dot = CAShapeLayer()
         /// Only visible while a blocked dot's ring animation is playing.
         let ring = CAShapeLayer()
         /// The green ring around an agent with background jobs.
         let jobRing = CAShapeLayer()
+        /// Shows the kitchen icon's bitmap. Empty for a dot.
+        let iconLayer = CALayer()
         let label: NSTextField?
 
         init(entry: Entry) {
@@ -44,6 +64,7 @@ final class StatusDotsView: NSView {
             status = entry.status
             hasJobs = entry.hasJobs
             count = entry.count
+            icon = entry.icon
             if entry.count != nil {
                 let field = NSTextField(labelWithString: "")
                 field.font = DotsImage.countFont
@@ -60,6 +81,7 @@ final class StatusDotsView: NSView {
             holder.addSublayer(ring)
             holder.addSublayer(jobRing)
             holder.addSublayer(dot)
+            holder.addSublayer(iconLayer)
         }
     }
 
@@ -93,7 +115,11 @@ final class StatusDotsView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        withoutImplicitAnimations { items.forEach(applyScale) }
+        withoutImplicitAnimations {
+            items.forEach(applyScale)
+            // The icons' bitmaps are drawn for one scale.
+            items.forEach(applyStyle)
+        }
     }
 
     /// Forgets the current dots, so the next `show` starts fresh, without fades or pops.
@@ -122,16 +148,20 @@ final class StatusDotsView: NSView {
                 let item: Item
                 if let reused = existing.removeValue(forKey: entry.key) {
                     item = reused
-                    let before = (status: item.status, count: item.count)
+                    let before = (status: item.status, count: item.count, icon: item.icon)
                     item.status = entry.status
                     item.hasJobs = entry.hasJobs
                     item.count = entry.count
-                    if animateChanges, let old = before.status, let new = entry.status, old != new {
+                    item.icon = entry.icon
+                    if animateChanges, before.icon == nil, let old = before.status, let new = entry.status, old != new {
                         fade(item, from: old, to: new)
+                    }
+                    if animateChanges, let old = before.icon, entry.icon != old {
+                        item.iconLayer.add(DotAnimation.crossfade(), forKey: kCATransition)
                     }
                     let finished = before.status != .done || (entry.count ?? 0) > (before.count ?? 0)
                     if animateChanges, entry.status == .done, finished {
-                        item.dot.add(DotAnimation.pop(), forKey: "pop")
+                        celebrate(item)
                     }
                 } else {
                     item = Item(entry: entry)
@@ -140,7 +170,7 @@ final class StatusDotsView: NSView {
                     applyScale(item)
                     // In counts mode, the done dot appears when the first agent finishes.
                     if animateChanges, entry.status == .done, entry.count != nil {
-                        item.dot.add(DotAnimation.pop(), forKey: "pop")
+                        celebrate(item)
                     }
                 }
                 applyStyle(item)
@@ -170,6 +200,22 @@ final class StatusDotsView: NSView {
                 entries.insert(background, at: MenuBarLabel.backgroundIndex(in: counts))
             }
             return entries
+        case .icons(let counts, let inBackground):
+            var entries = counts.map {
+                Entry(key: iconKey(for: $0.status), status: $0.status, hasJobs: false, count: $0.count, icon: KitchenIcons.icon(for: $0.status))
+            }
+            if inBackground > 0 {
+                let background = Entry(key: iconBackgroundKey, status: nil, hasJobs: true, count: inBackground, icon: KitchenIcons.background)
+                entries.insert(background, at: MenuBarLabel.backgroundIndex(in: counts))
+            }
+            return entries
+        case .agentIcons(let panes):
+            return panes.map {
+                Entry(
+                    key: agentIconKey(for: $0.paneId), status: $0.status, hasJobs: $0.hasBackgroundJobs, count: nil,
+                    icon: KitchenIcons.rowIcon(for: $0.status, hasBackgroundJobs: $0.hasBackgroundJobs)
+                )
+            }
         }
     }
 
@@ -202,6 +248,12 @@ final class StatusDotsView: NSView {
     }
 
     private func applyStyle(_ item: Item) {
+        if let icon = item.icon {
+            item.size = KitchenIcons.size(of: icon.symbol)
+            item.iconLayer.contents = KitchenIcons.bitmap(icon, color: resolved(icon.color), scale: backingScale)
+            item.jobRing.isHidden = true
+            return
+        }
         if let status = item.status {
             let values = shapeValues(for: status)
             item.dot.fillColor = values.fill
@@ -227,11 +279,31 @@ final class StatusDotsView: NSView {
         item.dot.add(DotAnimation.fade(keyPath: "path", from: old.path, to: new.path), forKey: "fadePath")
     }
 
+    /// The dot pops when its agent finishes; the bell rings.
+    private func celebrate(_ item: Item) {
+        if item.icon == nil {
+            item.dot.add(DotAnimation.pop(), forKey: "pop")
+        } else {
+            item.iconLayer.add(DotAnimation.swing(), forKey: "swing")
+        }
+    }
+
     private func applyContinuousAnimation(_ item: Item) {
         item.dot.removeAnimation(forKey: "breathing")
         item.ring.removeAnimation(forKey: "ping")
         item.jobRing.removeAnimation(forKey: "breathing")
+        item.iconLayer.removeAnimation(forKey: "breathing")
+        item.iconLayer.removeAnimation(forKey: "wave")
         guard animationsEnabled else { return }
+        if let icon = item.icon {
+            // The pan and the timer breathe, the hand waves; the bell only rings when an agent finishes.
+            if item.status == .working || icon == KitchenIcons.background {
+                item.iconLayer.add(DotAnimation.breathing(beginTime: Self.epoch), forKey: "breathing")
+            } else if item.status == .blocked {
+                item.iconLayer.add(DotAnimation.wave(beginTime: Self.epoch), forKey: "wave")
+            }
+            return
+        }
         if item.hasJobs {
             item.jobRing.add(DotAnimation.breathing(beginTime: Self.epoch), forKey: "breathing")
         }
@@ -247,10 +319,13 @@ final class StatusDotsView: NSView {
 
     private func applyScale(_ item: Item) {
         // Shape layers are drawn at this scale; without it they'd be blurry on a Retina display.
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        for layer in [item.holder, item.dot, item.ring, item.jobRing] {
-            layer.contentsScale = scale
+        for layer in [item.holder, item.dot, item.ring, item.jobRing, item.iconLayer] {
+            layer.contentsScale = backingScale
         }
+    }
+
+    private var backingScale: CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
     /// The color as it looks in this view's appearance, which follows the menu bar.
@@ -261,18 +336,18 @@ final class StatusDotsView: NSView {
     }
 
     private func layout(height: CGFloat) -> CGFloat {
-        let diameter = DotsImage.diameter
         var x = DotsImage.padding
         for (index, item) in items.enumerated() {
             // A dot with a ring takes the ring's room on both sides, so rings never touch their neighbors.
-            let ringRoom = item.hasJobs ? DotsImage.jobRingExtent : 0
+            let ringRoom = item.hasJobs && item.icon == nil ? DotsImage.jobRingExtent : 0
             x += ringRoom
-            item.holder.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-            item.holder.position = CGPoint(x: x + diameter / 2, y: height / 2)
-            item.dot.frame = item.holder.bounds
-            item.ring.frame = item.holder.bounds
-            item.jobRing.frame = item.holder.bounds
-            x += diameter + ringRoom
+            // On whole pixels, so an icon whose height is odd isn't blurred.
+            let y = ((height - item.size.height) / 2 * backingScale).rounded(.down) / backingScale
+            item.holder.frame = CGRect(origin: CGPoint(x: x, y: y), size: item.size)
+            for layer in [item.dot, item.ring, item.jobRing, item.iconLayer] {
+                layer.frame = item.holder.bounds
+            }
+            x += item.size.width + ringRoom
             let isLast = index == items.count - 1
             if let label = item.label {
                 label.sizeToFit()
@@ -316,6 +391,15 @@ final class StatusDotsView: NSView {
 
     func showsDot(for key: String) -> Bool {
         items.first { $0.key == key }?.dot.path != nil
+    }
+
+    /// The symbol of the kitchen icon shown for `key`, if its bitmap could be drawn.
+    func iconSymbol(for key: String) -> String? {
+        items.first { $0.key == key && $0.iconLayer.contents != nil }?.icon?.symbol
+    }
+
+    func iconAnimationKeys(for key: String) -> Set<String> {
+        Set(items.first { $0.key == key }?.iconLayer.animationKeys() ?? [])
     }
 
     func jobRingAnimationKeys(for key: String) -> Set<String> {
